@@ -91,4 +91,4 @@ updated from inside the container with `openclaw update`.
 tail -f ~/.openclaw/gateway.log
 ```
 
-The service starts automatically at init level 3 and stops with the container.
+The service starts automatically at the profile's init level (2–5) and stops with the container.

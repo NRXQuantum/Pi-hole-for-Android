@@ -14,10 +14,10 @@ with Pi Deploy.
 
 ### Asset
 
-- `openclaw-arm64.tgz` — 608,419,222 bytes (581 MiB compressed, about 2 GB unpacked)
+- `openclaw-arm64.tgz` — 608,419,413 bytes (580 MiB compressed, about 2 GB unpacked)
 
 ```text
-510e4ebbc2b8a28f3a2ae3134ba73de129d40187f3b4d86d7700c6345c684ff2  openclaw-arm64.tgz
+93fd183ac41db7fd66257f69657e1446fc5dc095858196d31b44163bcbf7f077  openclaw-arm64.tgz
 ```
 
 ### Install
@@ -45,7 +45,8 @@ cat ~/.openclaw/gateway-token.txt
 
 ### Notes
 
-- The Gateway starts at init level 3 through `/etc/init.d/openclaw`; logs are in `~/.openclaw/gateway.log`.
+- The Gateway starts with the container's init level through `/etc/init.d/openclaw`; logs are in
+  `~/.openclaw/gateway.log`.
 - A model provider/API key is configured in the Control UI or with `openclaw onboard`; the dashboard itself starts
   without one.
 - This release is independent of the APK releases.  The APK remains at `v3.2.9`; the image URL above stays stable
