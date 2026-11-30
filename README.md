@@ -21,6 +21,16 @@ port.  The image contains Debian 12 arm64, Node 24 and OpenClaw with its Gateway
 xrdp and Avahi are not started in this image, so it coexists with a running Pi-hole container.  See
 [docs/openclaw.md](docs/openclaw.md) for the setup and token instructions.  OpenClaw cannot run on ARMv7.
 
+### What's New (November 2026) — v3.2.10
+ - **START and STOP stay visible.** The button that does not apply is greyed out instead of being hidden, so the
+   bottom bar no longer changes shape and STOP cannot look like it vanished. START is enabled when the container is
+   stopped, STOP while the recorded container PIDs are alive.
+ - **A wrong image architecture is reported in one line.** Before configuring a deployment and before every START,
+   the app runs the image's `/bin/sh`; an image that cannot execute on the phone (for example the ARM64 OpenClaw
+   image on a 32-bit ARMv7 device) now stops with "This image is built for 64-bit ARM (aarch64), but this device is
+   armeabi-v7a,armeabi" instead of a `chroot: can't execute '/bin/su'` failure for every service.
+ - **Same signing key** as v3.2.1–v3.2.9. The disk images are unchanged.
+
 ### What's New (November 2026) — v3.2.9
  - **The SSH switch keeps the state you chose.** Opening Properties used to re-import the stored profile, whose stale
    `INCLUDE` list flipped the switch back on. The profile is now loaded only when the profile changes, every switch

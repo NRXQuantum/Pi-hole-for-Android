@@ -176,26 +176,44 @@ methods = '''# --- container running-state helpers -----------------------------
 
     if-eqz v2, :cond_3
 
+    # Keep both buttons in the bar and only enable the one that applies.
+    # Hiding STOP made the bar jump and looked like the button had vanished.
     if-eqz v0, :cond_1
-
-    const/16 v3, 0x8
-
-    invoke-virtual {v1, v3}, Landroid/view/View;->setVisibility(I)V
 
     const/4 v3, 0x0
 
-    invoke-virtual {v2, v3}, Landroid/view/View;->setVisibility(I)V
+    invoke-virtual {v1, v3}, Landroid/view/View;->setEnabled(Z)V
+
+    const v3, 0x3ecccccd
+
+    invoke-virtual {v1, v3}, Landroid/view/View;->setAlpha(F)V
+
+    const/4 v3, 0x1
+
+    invoke-virtual {v2, v3}, Landroid/view/View;->setEnabled(Z)V
+
+    const v3, 0x3f800000
+
+    invoke-virtual {v2, v3}, Landroid/view/View;->setAlpha(F)V
 
     goto :cond_2
 
     :cond_1
+    const/4 v3, 0x1
+
+    invoke-virtual {v1, v3}, Landroid/view/View;->setEnabled(Z)V
+
+    const v3, 0x3f800000
+
+    invoke-virtual {v1, v3}, Landroid/view/View;->setAlpha(F)V
+
     const/4 v3, 0x0
 
-    invoke-virtual {v1, v3}, Landroid/view/View;->setVisibility(I)V
+    invoke-virtual {v2, v3}, Landroid/view/View;->setEnabled(Z)V
 
-    const/16 v3, 0x8
+    const v3, 0x3ecccccd
 
-    invoke-virtual {v2, v3}, Landroid/view/View;->setVisibility(I)V
+    invoke-virtual {v2, v3}, Landroid/view/View;->setAlpha(F)V
 
     :cond_2
     invoke-virtual {p0}, Lcom/desktopecho/pideploy/activity/MainActivity;->invalidateOptionsMenu()V
@@ -290,7 +308,7 @@ methods = '''# --- container running-state helpers -----------------------------
 
     xor-int/lit8 v2, v0, 0x1
 
-    invoke-interface {v1, v2}, Landroid/view/MenuItem;->setVisible(Z)V
+    invoke-interface {v1, v2}, Landroid/view/MenuItem;->setEnabled(Z)V
 
     :cond_0
     const v1, 0x7f0900b0
@@ -301,7 +319,7 @@ methods = '''# --- container running-state helpers -----------------------------
 
     if-eqz v1, :cond_1
 
-    invoke-interface {v1, v0}, Landroid/view/MenuItem;->setVisible(Z)V
+    invoke-interface {v1, v0}, Landroid/view/MenuItem;->setEnabled(Z)V
 
     :cond_1
     invoke-super {p0, p1}, Landroidx/appcompat/app/AppCompatActivity;->onPrepareOptionsMenu(Landroid/view/Menu;)Z
@@ -595,6 +613,40 @@ update_container_state()
     fi
 }
 
+# A 64-bit image extracts normally on a 32-bit phone, but nothing in it can
+# execute and every service fails with "chroot: can't execute '/bin/su'".
+# Test the image before it is used and explain the mismatch instead.
+image_arch_check()
+{
+    [ "${METHOD}" = "chroot" ] || return 0
+    local bin="${CHROOT_DIR%/}/bin/sh"
+    [ -e "${bin}" ] || return 0
+
+    if chroot "${CHROOT_DIR}" /bin/sh -c "exit 0" >/dev/null 2>&1; then
+        return 0
+    fi
+
+    local real=$(readlink -f "${bin}" 2>/dev/null)
+    [ -n "${real}" ] && [ -f "${real}" ] || real="${bin}"
+    local class=$(od -An -tu1 -j4 -N1 "${real}" 2>/dev/null | tr -d " ")
+    local lo=$(od -An -tu1 -j18 -N1 "${real}" 2>/dev/null | tr -d " ")
+    local hi=$(od -An -tu1 -j19 -N1 "${real}" 2>/dev/null | tr -d " ")
+    local machine=$(printf "%02x%02x" "${hi:-0}" "${lo:-0}")
+    local image_arch="an unknown architecture"
+    case "${class}:${machine}" in
+    2:00b7) image_arch="64-bit ARM (aarch64)" ;;
+    1:0028) image_arch="32-bit ARM (armv7)" ;;
+    2:003e) image_arch="64-bit x86 (x86_64)" ;;
+    1:0003) image_arch="32-bit x86 (i386)" ;;
+    esac
+    local device_arch=$(getprop ro.product.cpu.abilist 2>/dev/null)
+    [ -n "${device_arch}" ] || device_arch=$(getprop ro.product.cpu.abi 2>/dev/null)
+    [ -n "${device_arch}" ] || device_arch="this device"
+    msg "This image is built for ${image_arch}, but this device is ${device_arch}."
+    msg "Its programs cannot run here. Use an image built for this CPU."
+    return 1
+}
+
 # The app writes properties as its own uid.  A config file created or rewritten
 # by a root command would otherwise stay root-owned, so the next dump from the
 # app failed silently and the profile kept a stale INCLUDE.  Hand the config
@@ -644,6 +696,8 @@ replace_once(
     rm -f "$(container_state_file)"
     kill_container_processes
     container_mounted || { msg "The container is not mounted." ; return 1; }
+
+    image_arch_check || return 1
 
     configure_ssh
 
@@ -733,6 +787,30 @@ running)
 ;;
 ''',
     "cli.running",
+)
+
+replace_once(
+    cli,
+    '''    *)
+        msg "Incorrect filename, supported only tar, tar.gz, tar.bz2 or tar.xz archives."
+        return 1
+    ;;
+    esac
+    return 0
+}
+''',
+    '''    *)
+        msg "Incorrect filename, supported only tar, tar.gz, tar.bz2 or tar.xz archives."
+        return 1
+    ;;
+    esac
+
+    # Stop right after extraction when the image cannot run on this CPU.
+    image_arch_check || return 1
+    return 0
+}
+''',
+    "cli.rootfs_import arch",
 )
 
 print("patched running-state UI")
