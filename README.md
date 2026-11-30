@@ -7,6 +7,20 @@
 Pi-hole for Android is a Debian disk image tuned to work with the Pi-hole installer on Pi Deploy (a fork of Linux Deploy).  It can be used on **any** rooted Android device with an **ARMv7 or newer CPU** running Android 5.0 (Lolipop) or newer.  Form factor is not important; it could be a phone, tablet, HDMI stick or **any device running Android**.  For very old devices running Android 4.x, see the [Legacy branch](https://github.com/DesktopECHO/Pi-hole-for-Android/tree/legacy)
 
 
+### OpenClaw (ARM64 image)
+
+[OpenClaw](https://openclaw.ai/) can run alongside Pi-hole on **ARM64** devices.  It ships as a separate disk image so
+the main APK and the Pi-hole images stay untouched:
+
+```
+https://github.com/NRXQuantum/Pi-hole-for-Android/releases/download/openclaw-arm64/openclaw-arm64.tgz
+```
+
+Create a second Pi Deploy profile with that source URL, a new target path such as `./openclaw`, and a different SSH
+port.  The image contains Debian 12 arm64, Node 24 and OpenClaw with its Gateway/Control UI on port 18789.  Pi-hole,
+xrdp and Avahi are not started in this image, so it coexists with a running Pi-hole container.  See
+[docs/openclaw.md](docs/openclaw.md) for the setup and token instructions.  OpenClaw cannot run on ARMv7.
+
 ### What's New (November 2026) — v3.2.9
  - **The SSH switch keeps the state you chose.** Opening Properties used to re-import the stored profile, whose stale
    `INCLUDE` list flipped the switch back on. The profile is now loaded only when the profile changes, every switch
