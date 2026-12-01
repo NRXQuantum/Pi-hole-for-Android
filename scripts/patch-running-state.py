@@ -8,9 +8,13 @@ Two user-visible problems are fixed here:
    ``INCLUDE`` in the profile therefore flipped the SSH checkbox back on even
    though the user had just switched it off.  The screen now opens with the
    stored preferences, and every switch is written back immediately.
-*  START/STOP was driven by a guessed state.  ``cli.sh`` now records the pids
-   of the chroot processes in ``files/run/container.pids``; the activity polls
-   that file and only offers STOP while the container is really running.
+*  START/STOP was driven by a guessed state.  ``cli.sh`` records the pids of
+   the chroot processes in ``files/run/container.pids``; the activity polls
+   that file and only offers STOP while the container is running.  The pids
+   cannot be verified from the app: /proc is mounted with ``hidepid=2`` and
+   only group 3009 (readproc) may stat root-owned processes, a group normal
+   apps do not have.  The file itself is therefore the state signal; cli.sh
+   runs as root and rewrites it on resume and after every start/stop.
 
 Run from scripts/build-apk.sh after the container-lifecycle patch, because the
 cli.sh anchors below include the ``container_roots`` helper added there.
@@ -87,34 +91,11 @@ methods = '''# --- container running-state helpers -----------------------------
 
     if-nez v4, :goto_0
 
-    invoke-static {v3}, Ljava/lang/Integer;->parseInt(Ljava/lang/String;)I
-
-    move-result v4
-
-    new-instance v5, Ljava/io/File;
-
-    new-instance v6, Ljava/lang/StringBuilder;
-
-    invoke-direct {v6}, Ljava/lang/StringBuilder;-><init>()V
-
-    const-string v7, "/proc/"
-
-    invoke-virtual {v6, v7}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-
-    invoke-virtual {v6, v4}, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;
-
-    invoke-virtual {v6}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
-
-    move-result-object v6
-
-    invoke-direct {v5, v6}, Ljava/io/File;-><init>(Ljava/lang/String;)V
-
-    invoke-virtual {v5}, Ljava/io/File;->exists()Z
-
-    move-result v6
-
-    if-eqz v6, :goto_0
-
+    # The pids belong to root-owned chroot processes.  Android mounts /proc
+    # with hidepid=2 and only members of group 3009 (readproc) may stat them;
+    # apps are not in that group, so /proc/<pid> always looks missing here.
+    # cli.sh runs as root and rewrites this file on every resume (``running``)
+    # and after every start/stop, so a non-empty list is the reliable signal.
     invoke-virtual {v2}, Ljava/io/BufferedReader;->close()V
 
     const/4 v0, 0x1

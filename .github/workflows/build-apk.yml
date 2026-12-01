@@ -27,7 +27,7 @@ on:
       source_path:
         description: "Default disk image URL stored in the APK"
         required: false
-        default: "https://github.com/NRXQuantum/Pi-hole-for-Android/releases/latest/download/raspbian32.tgz"
+        default: "https://github.com/NRXQuantum/Pi-hole-for-Android/releases/download/pihole-images/raspbian32.tgz"
       publish_release:
         description: "Create/update a GitHub release for v<versionName> with the APK"
         type: boolean

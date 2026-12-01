@@ -21,6 +21,17 @@ port.  The image contains Debian 12 arm64, Node 24 and OpenClaw with its Gateway
 xrdp and Avahi are not started in this image, so it coexists with a running Pi-hole container.  See
 [docs/openclaw.md](docs/openclaw.md) for the setup and token instructions.  OpenClaw cannot run on ARMv7.
 
+### What's New (December 2026) — v3.2.11
+ - **STOP now appears as soon as the container is running.** Android mounts `/proc` with `hidepid=2`, and only
+   processes in group `3009` (`readproc`) can see root-owned processes; normal apps are not in that group. The
+   previous check therefore treated every recorded container PID as dead and kept STOP disabled. The app now trusts
+   the state file that `cli.sh` (running as root) rewrites on every resume and after every start/stop, so STOP is
+   enabled while the container runs and START while it is stopped.
+ - **The disk images moved to a stable release.** The ARMv7 and ARM64 Pi-hole images now live under the fixed
+   `pihole-images` tag, like the OpenClaw image under `openclaw-arm64`. Publishing a new APK no longer changes the
+   image URLs.
+ - **Same signing key** as v3.2.1–v3.2.10. Existing deployments are kept.
+
 ### What's New (November 2026) — v3.2.10
  - **START and STOP stay visible.** The button that does not apply is greyed out instead of being hidden, so the
    bottom bar no longer changes shape and STOP cannot look like it vanished. START is enabled when the container is
@@ -214,10 +225,11 @@ To build a release, open **Actions → Build and sign APK → Run workflow**, en
 signing certificate against `8e4a48e0122714043968bba9552eba599d1d787e49f21beb6b335e99262fb8eb` and fails if the secrets do
 not contain the release key, so a wrongly-signed APK can never be published.
 
-When `publish_release` is enabled the workflow attaches the APK only.  **Every release must also include
-`raspbian32.tgz` and `raspbian.tgz`** (copy them from the previous release when they did not change): the APK's default
-Source Path points at `releases/latest/download/raspbian32.tgz`, so a release without the images breaks new deployments.
-You can override the URL with the workflow's `source_path` input if you prefer a pinned tag.
+When `publish_release` is enabled the workflow attaches the APK only.  The disk images are **not** attached to app
+releases; they live in the fixed [`pihole-images`](https://github.com/NRXQuantum/Pi-hole-for-Android/releases/tag/pihole-images)
+release, and the workflow's default `source_path` points at
+`releases/download/pihole-images/raspbian32.tgz`.  The OpenClaw image likewise lives under the fixed `openclaw-arm64`
+tag.  Publishing a new APK therefore does not move or break any image URL.
 
 Keep a backup of the keystore and its passwords outside this repository (and outside GitHub).  **If the key is lost you
 cannot ship an update to existing users** — they would have to uninstall the app first.
@@ -240,7 +252,7 @@ Forks that compile Pi Deploy from source with Gradle can reuse the same four env
 - Tap **New Deployment**:
     ![image](https://github.com/DesktopECHO/Pi-hole-for-Android/assets/33142753/a438ee12-b849-4c04-8be1-e5f61f4ba659)
 
-- In a few minutes, the [Raspbian Pi-hole Image](https://github.com/NRXQuantum/Pi-hole-for-Android/releases/latest/download/raspbian32.tgz) will be downloaded and installed on your device (ARMv7 image, works on 32-bit and 64-bit devices).  The 64-bit image is available as [raspbian.tgz](https://github.com/NRXQuantum/Pi-hole-for-Android/releases/latest/download/raspbian.tgz).
+- In a few minutes, the [Raspbian Pi-hole Image](https://github.com/NRXQuantum/Pi-hole-for-Android/releases/download/pihole-images/raspbian32.tgz) will be downloaded and installed on your device (ARMv7 image, works on 32-bit and 64-bit devices).  The 64-bit image is available as [raspbian.tgz](https://github.com/NRXQuantum/Pi-hole-for-Android/releases/download/pihole-images/raspbian.tgz).
 - When deployment is complete, tap **[  ▷ START ]**  to launch the instance.
 - The instance will provide you with a password to login to Pi-hole webadmin or via SSH/RDP (Username: _android_, see screenshot below)
 - **Note**: The password appears only once when the image is deployed, make sure you record this information.  You can also copy the password text to your clipboard for easier management. 
