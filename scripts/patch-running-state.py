@@ -130,6 +130,12 @@ methods = '''# --- container running-state helpers -----------------------------
 
     iput-boolean v1, p0, Lcom/desktopecho/pideploy/activity/MainActivity;->bootstrapRequested:Z
 
+    # Do not run the ``running`` probe when there is no state file: a stopped
+    # container needs no refresh, and the probe's ``>>> running`` line made
+    # the app look as if it were starting the container by itself at launch.
+    # When the file exists the probe is still needed to clear a stale list.
+    if-eqz v0, :cond_0
+
     invoke-virtual {p0}, Lcom/desktopecho/pideploy/activity/MainActivity;->getBaseContext()Landroid/content/Context;
 
     move-result-object v1

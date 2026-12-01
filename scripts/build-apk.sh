@@ -1083,12 +1083,137 @@ replace_once(
 )
 PY
 
+# --- reject malformed profile values ------------------------------------
+# A value pasted with a leading newline used to abort ``params_read`` with
+# "syntax error: unterminated quoted string".  The CLI then ran with
+# TARGET_PATH and SOURCE_PATH unset: a deploy silently deleted nothing, or
+# worse, left an empty target behind.  Re-join wrapped values before eval and
+# refuse to continue when the target path is missing.
+echo "==> hardening profile parsing"
+python3 - "$WORK/decoded" <<'PY'
+import pathlib
+import sys
+
+base = pathlib.Path(sys.argv[1])
+
+
+def replace_once(path: pathlib.Path, old: str, new: str, label: str) -> None:
+    text = path.read_text(encoding="utf-8")
+    count = text.count(old)
+    if count != 1:
+        raise SystemExit(f"{label}: expected exactly one match, found {count}")
+    path.write_text(text.replace(old, new, 1), encoding="utf-8")
+
+
+cli = base / "assets/env/cli.sh"
+
+replace_once(
+    cli,
+    """params_read()
+{
+    local conf_file="$1"
+    [ -e "${conf_file}" ] || return 1
+    local item key val
+    while read item
+    do
+        key=$(echo ${item} | grep -o '^[0-9A-Z_]\\{1,32\\}')
+        val=${item#${key}=}
+        if [ -n "${key}" ]; then
+            eval ${key}="${val}"
+            if [ -n "${OPTLST##* ${key} *}" ]; then
+                OPTLST="${OPTLST}${key} "
+            fi
+        fi
+    done < ${conf_file}
+}
+""",
+    """params_read()
+{
+    local conf_file="$1"
+    [ -e "${conf_file}" ] || return 1
+    local item key val
+    local normalized="${conf_file}.norm.$$"
+    # Values are normally one line each, but a pasted URL can carry a newline:
+    #   SOURCE_PATH="
+    #   https://example/image.tgz"
+    # eval would abort the whole CLI on the unterminated quote.  Join a line
+    # that starts KEY=" with following lines until the closing quote.
+    awk '
+        /^[0-9A-Z_]+="/ {
+            if (buf != "") print buf
+            buf = $0
+            q = gsub(/"/, "&")
+            if (q % 2 == 0) { print buf; buf = "" }
+            next
+        }
+        { buf = buf $0 }
+        END { if (buf != "") print buf }
+    ' "${conf_file}" > "${normalized}" 2>/dev/null
+    [ -s "${normalized}" ] || cp -f "${conf_file}" "${normalized}"
+    while read item
+    do
+        key=$(echo ${item} | grep -o '^[0-9A-Z_]\\{1,32\\}')
+        val=${item#${key}=}
+        if [ -n "${key}" ]; then
+            eval ${key}="${val}"
+            if [ -n "${OPTLST##* ${key} *}" ]; then
+                OPTLST="${OPTLST}${key} "
+            fi
+        fi
+    done < "${normalized}"
+    rm -f "${normalized}"
+}
+""",
+    "cli.params_read",
+)
+
+rootfs = base / "assets/env/include/bootstrap/rootfs/deploy.sh"
+
+replace_once(
+    rootfs,
+    """    partition)
+        if [ ! -b "${TARGET_PATH}" ]; then
+            msg "fail"; return 1
+        fi
+    ;;
+    esac
+""",
+    """    partition)
+        if [ ! -b "${TARGET_PATH}" ]; then
+            msg "fail"; return 1
+        fi
+    ;;
+    *)
+        msg "fail"; return 1
+    ;;
+    esac
+""",
+    "rootfs.target-type",
+)
+
+replace_once(
+    rootfs,
+    """    msg ":: Installing ${COMPONENT} ... "
+
+    # Check before rootfs_make: for a directory target it deletes the existing
+""",
+    """    [ -n "${TARGET_PATH}" ] || { msg "Target path is empty."; return 1; }
+
+    msg ":: Installing ${COMPONENT} ... "
+
+    # Check before rootfs_make: for a directory target it deletes the existing
+""",
+    "rootfs.target-path",
+)
+PY
+
 # --- patch the running-state UI and SSH preference persistence -----------
 # The Properties screen re-imported the profile on every open, so a stale
 # INCLUDE list flipped the SSH checkbox back on.  The START button was also
 # offered based on a guess instead of the real container state.
 echo "==> patching running-state UI"
 python3 "$ROOT/scripts/patch-running-state.py" "$WORK/decoded"
+python3 "$ROOT/scripts/patch-property-values.py" "$WORK/decoded"
 
 # Version bump (apktool.yml feeds the manifest at build time).
 sed -i -E "s/^  versionCode: .*/  versionCode: ${VERSION_CODE}/" "$WORK/decoded/apktool.yml"
@@ -1120,6 +1245,9 @@ grep -q 'hasLiveContainerProcess' "$WORK/decoded/smali_classes2/com/desktopecho/
 grep -q 'refreshContainerState' "$WORK/decoded/smali_classes2/com/desktopecho/pideploy/activity/MainActivity.smali"
 test -s "$WORK/decoded/smali_classes2/com/desktopecho/pideploy/activity/ContainerStateRunnable.smali"
 grep -q 'container_state_file' "$WORK/decoded/assets/env/cli.sh"
+grep -q 'normalized="${conf_file}.norm' "$WORK/decoded/assets/env/cli.sh"
+grep -q 'Target path is empty' "$WORK/decoded/assets/env/include/bootstrap/rootfs/deploy.sh"
+grep -q 'Ljava/lang/String;->trim()Ljava/lang/String;' "$WORK/decoded/smali_classes2/com/desktopecho/pideploy/ParamUtils.smali"
 grep -q 'PrefStore;->restoreProperties' "$WORK/decoded/smali_classes2/com/desktopecho/pideploy/PrefStore.smali"
 
 # --- build --------------------------------------------------------------

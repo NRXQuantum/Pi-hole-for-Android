@@ -21,6 +21,18 @@ port.  The image contains Debian 12 arm64, Node 24 and OpenClaw with its Gateway
 xrdp and Avahi are not started in this image, so it coexists with a running Pi-hole container.  See
 [docs/openclaw.md](docs/openclaw.md) for the setup and token instructions.  OpenClaw cannot run on ARMv7.
 
+### What's New (December 2026) — v3.2.12
+ - **A source URL pasted with a leading newline no longer breaks deployment.** The newline used to be written into
+   the profile as `SOURCE_PATH="` followed by the URL on the next line; `cli.sh` aborted with `eval: line 1: syntax
+   error: unterminated quoted string`, leaving `TARGET_PATH` and `SOURCE_PATH` unset. Values are now trimmed on
+   save, load and config dump, and `cli.sh` rejoins a wrapped value before parsing.
+ - **An empty target path fails loudly.** A deploy stops with `Target path is empty.` instead of quietly leaving no
+   container behind, and an unknown target type is rejected.
+ - **No `running` probe at launch when stopped.** The app only refreshes the state file when one exists, so a
+   stopped container no longer prints `>>> running` / `<<< running` as if START had been pressed. A stale state
+   file is still checked and cleared.
+ - **Same signing key** as v3.2.1–v3.2.11. Existing deployments and the stable image URLs are unchanged.
+
 ### What's New (December 2026) — v3.2.11
  - **STOP now appears as soon as the container is running.** Android mounts `/proc` with `hidepid=2`, and only
    processes in group `3009` (`readproc`) can see root-owned processes; normal apps are not in that group. The
