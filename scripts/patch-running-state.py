@@ -122,6 +122,66 @@ methods = '''# --- container running-state helpers -----------------------------
 
     move-result v0
 
+    # Auto SSH: when Settings -> Auto SSH is on, start the container once per
+    # app launch instead of waiting for the START button.  The environment is
+    # installed by onCreate asynchronously, so retry on the next poll until it
+    # is ready; once a start has been issued the flag stops a STOPped container
+    # from being started again in the same session.
+    iget-boolean v1, p0, Lcom/desktopecho/pideploy/activity/MainActivity;->autoStartTried:Z
+
+    if-nez v1, :cond_autossh_done
+
+    # Already running: remember that so a later STOP is not undone by the
+    # poll, and never restart a container the user already has up.
+    if-nez v0, :cond_autossh_running
+
+    invoke-static {p0}, Lcom/desktopecho/pideploy/EnvUtils;->isLatestVersion(Landroid/content/Context;)Z
+
+    move-result v1
+
+    if-eqz v1, :cond_autossh_done
+
+    const-string v1, "settings_conf"
+
+    const/4 v2, 0x0
+
+    invoke-virtual {p0, v1, v2}, Landroid/content/Context;->getSharedPreferences(Ljava/lang/String;I)Landroid/content/SharedPreferences;
+
+    move-result-object v1
+
+    const-string v2, "autossh"
+
+    const/4 v3, 0x1
+
+    invoke-interface {v1, v2, v3}, Landroid/content/SharedPreferences;->getBoolean(Ljava/lang/String;Z)Z
+
+    move-result v1
+
+    if-eqz v1, :cond_autossh_done
+
+    const/4 v1, 0x1
+
+    iput-boolean v1, p0, Lcom/desktopecho/pideploy/activity/MainActivity;->autoStartTried:Z
+
+    invoke-virtual {p0}, Lcom/desktopecho/pideploy/activity/MainActivity;->getBaseContext()Landroid/content/Context;
+
+    move-result-object v1
+
+    const-string v2, "start"
+
+    const-string v3, "-m"
+
+    invoke-static {v1, v2, v3}, Lcom/desktopecho/pideploy/EnvUtils;->execService(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)V
+
+    goto :cond_autossh_done
+
+    :cond_autossh_running
+    const/4 v1, 0x1
+
+    iput-boolean v1, p0, Lcom/desktopecho/pideploy/activity/MainActivity;->autoStartTried:Z
+
+    :cond_autossh_done
+
     iget-boolean v1, p0, Lcom/desktopecho/pideploy/activity/MainActivity;->bootstrapRequested:Z
 
     if-nez v1, :cond_0
@@ -327,6 +387,8 @@ replace_once(
 
 fields = '''# instance fields
 .field private bootstrapRequested:Z
+
+.field private autoStartTried:Z
 
 .field private stateHandler:Landroid/os/Handler;
 
@@ -719,6 +781,121 @@ replace_once(
 }
 ''',
     "cli.container_stop",
+)
+
+# --- SSH credentials from the app's User name / User password settings ----
+# The image generates a random android password on its first boot and prints
+# it once.  When the profile defines USER_PASSWORD, use that instead for both
+# Dropbear and Pi-hole so SSH logs in with the credentials from Properties.
+replace_once(
+    cli,
+    '''configure_ssh()
+{
+    local conf="${CHROOT_DIR}/etc/default/dropbear"
+''',
+    '''# Hand the configured password to the image's first-boot script and apply it
+# after start (so changing User password in Properties takes effect on the
+# next start without waiting for another first boot).
+configure_credentials()
+{
+    rm -f "${CHROOT_DIR}/etc/default/pideploy-password" 2>/dev/null
+    [ -n "${USER_PASSWORD}" ] || return 0
+    [ -n "${USER_NAME}" ] || USER_NAME="android"
+    mkdir -p "${CHROOT_DIR}/etc/default" 2>/dev/null
+    printf '%s\\n' "${USER_PASSWORD}" > "${CHROOT_DIR}/etc/default/pideploy-password" 2>/dev/null
+    chmod 600 "${CHROOT_DIR}/etc/default/pideploy-password" 2>/dev/null
+    local init="${CHROOT_DIR}/etc/init.d/android-raspbian"
+    if [ -f "${init}" ] && ! grep -q 'pideploy-password' "${init}" 2>/dev/null; then
+        sed -i 's|PASSWORD=$(xkcdpass -C first -n 4 -d-)|PASSWORD=$(cat /etc/default/pideploy-password 2>/dev/null || xkcdpass -C first -n 4 -d-)|' "${init}" 2>/dev/null
+    fi
+}
+
+apply_credentials()
+{
+    [ -n "${USER_PASSWORD}" ] || return 0
+    [ -n "${USER_NAME}" ] || USER_NAME="android"
+    printf '%s:%s\\n' "${USER_NAME}" "${USER_PASSWORD}" | chroot_exec -u root chpasswd >/dev/null 2>&1
+    return 0
+}
+
+configure_ssh()
+{
+    local conf="${CHROOT_DIR}/etc/default/dropbear"
+''',
+    "cli.configure_credentials",
+)
+
+replace_once(
+    cli,
+    '''    configure_ssh
+
+    DO_ACTION='do_start'
+    local rc=0
+    if [ $# -gt 0 ]; then
+        component_exec "$@"
+    else
+        component_exec "${INCLUDE}"
+    fi
+    rc=$?
+    update_container_state''',
+    '''    configure_ssh
+    configure_credentials
+
+    DO_ACTION='do_start'
+    local rc=0
+    if [ $# -gt 0 ]; then
+        component_exec "$@"
+    else
+        component_exec "${INCLUDE}"
+    fi
+    rc=$?
+    apply_credentials
+    update_container_state''',
+    "cli.container_start credentials",
+)
+
+# A start on a profile that was never installed deploys it first, so the
+# Auto SSH setting can bring SSH up right after the app is installed without a
+# separate Install action.
+replace_once(
+    cli,
+    '''    if [ "${mount_flag}" = "true" ]; then
+        container_mount || exit 1
+    fi
+
+    container_start "$@"
+;;
+''',
+    '''    # A start on a profile that was never deployed installs it first.  This
+    # runs before container_mount because a fresh directory target does not
+    # exist yet and mounting it would fail.  Never redeploy an existing target:
+    # rootfs_make wipes directory targets.
+    deploy_needed="false"
+    case "${TARGET_TYPE:-directory}" in
+    file)
+        [ -f "${TARGET_PATH}" ] || deploy_needed="true"
+    ;;
+    partition)
+    ;;
+    *)
+        if [ ! -d "${TARGET_PATH}" ] || [ ! -e "${TARGET_PATH}/etc/passwd" ]; then
+            deploy_needed="true"
+        fi
+    ;;
+    esac
+    if [ "${deploy_needed}" = "true" ]; then
+        DO_ACTION='do_install && do_configure'
+        component_exec "${INCLUDE}" || exit 1
+    fi
+
+    if [ "${mount_flag}" = "true" ]; then
+        container_mount || exit 1
+    fi
+
+    container_start "$@"
+;;
+''',
+    "cli.start autodeploy",
 )
 
 replace_once(

@@ -131,8 +131,29 @@ def set_string(name: str, value: str) -> None:
 
 set_string("is_telnet", "true")
 set_string("is_http", "true")
+# SSH is on by default: a fresh profile can be reached over SSH without
+# opening Properties first.  The checkbox stays available to switch it off.
+set_string("is_ssh", "true")
 set_string("source_path", source_path)
 strings.write_text(text, encoding="utf-8")
+
+# Auto SSH (Settings -> Auto SSH, default on): when the app opens it starts
+# the container itself, so the user does not have to press START.  The smali
+# side reads this key from the settings_conf preference file.
+settings = base / "res/xml/settings.xml"
+prefs = settings.read_text(encoding="utf-8")
+anchor = '<PreferenceCategory android:title="@string/app_preferences">'
+entry = (
+    '\n        <CheckBoxPreference android:title="Auto SSH" '
+    'android:key="autossh" '
+    'android:summary="Start the container and SSH automatically when the app opens" '
+    'android:defaultValue="true" />'
+)
+if 'android:key="autossh"' not in prefs:
+    if prefs.count(anchor) != 1:
+        raise SystemExit(f"expected exactly one app_preferences category, found {prefs.count(anchor)}")
+    prefs = prefs.replace(anchor, anchor + entry, 1)
+    settings.write_text(prefs, encoding="utf-8")
 PY
 
 # --- pack architecture-specific busybox fallbacks -----------------------
@@ -1222,10 +1243,18 @@ grep -q "^  versionCode: ${VERSION_CODE}$" "$WORK/decoded/apktool.yml"
 grep -q "^  versionName: ${VERSION_NAME}$" "$WORK/decoded/apktool.yml"
 grep -q '<string name="is_telnet">true</string>' "$WORK/decoded/res/values/strings.xml"
 grep -q '<string name="is_http">true</string>' "$WORK/decoded/res/values/strings.xml"
+grep -q '<string name="is_ssh">true</string>' "$WORK/decoded/res/values/strings.xml"
+grep -q 'android:key="autossh"' "$WORK/decoded/res/xml/settings.xml"
 grep -q "const-string v0, \"${VERSION_NAME}-${VERSION_CODE}\"" "$WORK/decoded/smali_classes2/com/desktopecho/pideploy/PrefStore.smali"
 grep -q 'envIntact' "$WORK/decoded/smali_classes2/com/desktopecho/pideploy/EnvUtils.smali"
 grep -q 'setEnvPermissions' "$WORK/decoded/smali_classes2/com/desktopecho/pideploy/EnvUtils.smali"
 grep -q 'configure_ssh' "$WORK/decoded/assets/env/cli.sh"
+grep -q 'configure_credentials' "$WORK/decoded/assets/env/cli.sh"
+grep -q 'apply_credentials' "$WORK/decoded/assets/env/cli.sh"
+grep -q 'pideploy-password' "$WORK/decoded/assets/env/cli.sh"
+grep -q 'deploy_needed="true"' "$WORK/decoded/assets/env/cli.sh"
+grep -q 'autoStartTried' "$WORK/decoded/smali_classes2/com/desktopecho/pideploy/activity/MainActivity.smali"
+grep -q 'const-string v2, "autossh"' "$WORK/decoded/smali_classes2/com/desktopecho/pideploy/activity/MainActivity.smali"
 grep -q 'SSH: disabled (Dropbear)' "$WORK/decoded/assets/env/cli.sh"
 grep -q 'S??dropbear' "$WORK/decoded/assets/env/cli.sh"
 grep -q 'Dropbear handles SSH' "$WORK/decoded/assets/env/include/extra/ssh/deploy.sh"
