@@ -806,7 +806,8 @@ configure_credentials()
     chmod 600 "${CHROOT_DIR}/etc/default/pideploy-password" 2>/dev/null
     local init="${CHROOT_DIR}/etc/init.d/android-raspbian"
     if [ -f "${init}" ] && ! grep -q 'pideploy-password' "${init}" 2>/dev/null; then
-        sed -i 's|PASSWORD=$(xkcdpass -C first -n 4 -d-)|PASSWORD=$(cat /etc/default/pideploy-password 2>/dev/null || xkcdpass -C first -n 4 -d-)|' "${init}" 2>/dev/null
+        # '#' is the sed delimiter because the replacement contains '||'.
+        sed -i 's#PASSWORD=$(xkcdpass -C first -n 4 -d-)#PASSWORD=$(cat /etc/default/pideploy-password 2>/dev/null || xkcdpass -C first -n 4 -d-)#' "${init}" 2>/dev/null
     fi
 }
 
