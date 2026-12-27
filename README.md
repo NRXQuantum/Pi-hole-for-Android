@@ -21,6 +21,16 @@ port.  The image contains Debian 12 arm64, Node 24 and OpenClaw with its Gateway
 xrdp and Avahi are not started in this image, so it coexists with a running Pi-hole container.  See
 [docs/openclaw.md](docs/openclaw.md) for the setup and token instructions.  OpenClaw cannot run on ARMv7.
 
+### What's New (December 2026) — v3.2.13
+ - **Auto SSH starts the container and SSH by itself.** A new **Settings → Application → Auto SSH** switch (on by
+   default) starts the container once when the app opens, deploying a fresh profile first, so a new install no longer
+   needs a separate START press. Pressing STOP in the same session is not undone.
+ - **SSH uses your configured username and password.** SSH is on by default for new profiles, and the profile's
+   **User password** is passed into the image's first boot for both Dropbear and the Pi-hole admin password (instead
+   of a random one-time password). `chpasswd` applies the profile's User name / User password after every start, so
+   changing the password in Properties takes effect on the next start or launch.
+ - **Same signing key** as v3.2.1–v3.2.12. Existing deployments and the stable image URLs are unchanged.
+
 ### What's New (December 2026) — v3.2.12
  - **A source URL pasted with a leading newline no longer breaks deployment.** The newline used to be written into
    the profile as `SOURCE_PATH="` followed by the URL on the next line; `cli.sh` aborted with `eval: line 1: syntax
