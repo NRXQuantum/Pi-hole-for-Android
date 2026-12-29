@@ -149,8 +149,18 @@ start)
                 /etc/init.d/pihole-FTL stop >>/tmp/p4a.log 2>&1
                 pkill lighttpd
                 echo "142.250.80.3 connectivitycheck.gstatic.com" > /etc/pihole/custom.list
-                PASSWORD=$(xkcdpass -C first -n 4 -d-)
+                if [ -s /etc/default/pideploy-password ]; then
+                        PASSWORD=$(cat /etc/default/pideploy-password)
+                else
+                        PASSWORD=$(xkcdpass -C first -n 4 -d-)
+                fi
                 echo -e "$PASSWORD\n$PASSWORD" | passwd "android" >>/tmp/p4a.log 2>&1
+                # pam_pideploy writes the canonical plaintext copy; keep a
+                # fallback in case PAM was bypassed.
+                if [ ! -s /etc/default/pideploy-password ]; then
+                        printf '%s\n' "$PASSWORD" > /etc/default/pideploy-password
+                        chmod 600 /etc/default/pideploy-password
+                fi
                 pihole setpassword "$PASSWORD" >>/tmp/p4a.log 2>&1
                 echo "$PASSWORD" > /var/tmp/p4a
         fi

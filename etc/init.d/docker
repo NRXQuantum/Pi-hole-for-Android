@@ -1,0 +1,141 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:           docker
+# Required-Start:     $syslog $remote_fs
+# Required-Stop:      $syslog $remote_fs
+# Should-Start:       cgroupfs-mount cgroup-lite
+# Should-Stop:        cgroupfs-mount cgroup-lite
+# Default-Start:      2 3 4 5
+# Default-Stop:       0 1 6
+# Short-Description:  Docker daemon (Android chroot friendly)
+# Description:        Starts dockerd with the image's /etc/docker/daemon.json
+#                     configuration.  The image uses vfs storage and disables
+#                     bridge/iptables so it runs on older Android kernels too.
+### END INIT INFO
+
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+# Do not leak Android linker settings into Debian binaries/containers.
+unset LD_PRELOAD LD_DEBUG
+
+BASE=docker
+DOCKERD=/usr/sbin/dockerd
+DOCKER_PIDFILE=/var/run/$BASE.pid
+DOCKER_SSD_PIDFILE=/var/run/$BASE-ssd.pid
+DOCKER_LOGFILE=/var/log/$BASE.log
+DOCKER_OPTS=
+DOCKER_DESC="Docker"
+
+if [ -f /etc/default/$BASE ]; then
+	. /etc/default/$BASE
+fi
+
+if [ ! -x "$DOCKERD" ]; then
+	echo "$DOCKERD not present or not executable" >&2
+	exit 1
+fi
+
+fail_unless_root() {
+	if [ "$(id -u)" != '0' ]; then
+		echo "$DOCKER_DESC must be run as root" >&2
+		exit 1
+	fi
+}
+
+is_running() {
+	[ -s "$DOCKER_SSD_PIDFILE" ] || return 1
+	pid=$(cat "$DOCKER_SSD_PIDFILE" 2>/dev/null)
+	[ -n "$pid" ] && [ -d "/proc/$pid" ] || return 1
+	tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -q 'dockerd'
+}
+
+# Older Android kernels expose only a subset of cgroup v1 controllers and
+# /sys/fs/cgroup may already be shared with Android.  Mount what is available
+# and ignore controllers the kernel refuses (dockerd no longer aborts when
+# the devices controller is missing thanks to the patched binary).
+cgroupfs_mount() {
+	[ -e /proc/cgroups ] && [ -d /sys/fs/cgroup ] || return 0
+	if ! mountpoint -q /sys/fs/cgroup 2>/dev/null; then
+		mount -t tmpfs -o uid=0,gid=0,mode=0755 cgroup /sys/fs/cgroup 2>/dev/null || return 0
+	fi
+	(
+		cd /sys/fs/cgroup 2>/dev/null || exit 0
+		for sys in $(awk '!/^#/ { if ($4 == 1) print $1 }' /proc/cgroups 2>/dev/null); do
+			[ -d "$sys" ] || mkdir -p "$sys" 2>/dev/null || continue
+			if ! mountpoint -q "$sys" 2>/dev/null; then
+				mount -n -t cgroup -o "$sys" cgroup "$sys" 2>/dev/null || \
+					rmdir "$sys" 2>/dev/null || true
+			fi
+		done
+	)
+	return 0
+}
+
+do_start() {
+	fail_unless_root
+	[ -x "$DOCKERD" ] || return 0
+
+	cgroupfs_mount
+
+	mkdir -p /var/log /var/run /var/run/docker /var/lib/docker 2>/dev/null || true
+	touch "$DOCKER_LOGFILE" 2>/dev/null || true
+	chgrp docker "$DOCKER_LOGFILE" 2>/dev/null || true
+	chmod 0644 "$DOCKER_LOGFILE" 2>/dev/null || true
+
+	# Tolerate containers/shells with a lower hard descriptor limit.
+	ulimit -n 1048576 2>/dev/null || ulimit -n 65536 2>/dev/null || true
+
+	if is_running; then
+		return 0
+	fi
+
+	# Remove stale pid files from an unclean stop; /run is persistent here.
+	rm -f "$DOCKER_SSD_PIDFILE" "$DOCKER_PIDFILE" /var/run/docker.pid \
+		/var/run/docker.sock 2>/dev/null || true
+
+	start-stop-daemon --start --background --no-close \
+		--exec "$DOCKERD" \
+		--pidfile "$DOCKER_SSD_PIDFILE" \
+		--make-pidfile \
+		-- \
+		-p "$DOCKER_PIDFILE" \
+		$DOCKER_OPTS \
+		>> "$DOCKER_LOGFILE" 2>&1
+}
+
+do_stop() {
+	fail_unless_root
+	if [ -f "$DOCKER_SSD_PIDFILE" ]; then
+		start-stop-daemon --stop --pidfile "$DOCKER_SSD_PIDFILE" \
+			--remove-pidfile --retry TERM/10/KILL/5 >/dev/null 2>&1 || true
+	fi
+	rm -f "$DOCKER_SSD_PIDFILE" "$DOCKER_PIDFILE" 2>/dev/null || true
+	return 0
+}
+
+case "$1" in
+	start)
+		do_start
+		;;
+	stop)
+		do_stop
+		;;
+	restart|force-reload)
+		do_stop
+		do_start
+		;;
+	status)
+		if is_running; then
+			echo "$DOCKER_DESC is running"
+			exit 0
+		else
+			echo "$DOCKER_DESC is not running"
+			exit 3
+		fi
+		;;
+	*)
+		echo "Usage: service docker {start|stop|restart|force-reload|status}"
+		exit 1
+		;;
+esac
+exit 0

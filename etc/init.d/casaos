@@ -1,0 +1,176 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          casaos
+# Required-Start:    $local_fs $network docker
+# Required-Stop:     $local_fs $network docker
+# Default-Start:     2 3 4 5
+# Default-Stop:      0 1 6
+# Short-Description: CasaOS services (gateway, user-service, main, local-storage)
+# Description:       Starts the bundled CasaOS v0.3.7 services without systemd.
+### END INIT INFO
+
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+
+# Do not leak Android linker settings into Debian binaries/containers.
+unset LD_PRELOAD LD_DEBUG
+
+NAME=casaos
+RUNDIR=/var/run/casaos
+LOGDIR=/var/log/casaos
+DATADIR=/var/lib/casaos
+CONFDIR=/etc/casaos
+
+cd / || exit 0
+
+is_running() {
+	pidfile="$1"
+	name="$2"
+	[ -s "$pidfile" ] || return 1
+	pid=$(cat "$pidfile" 2>/dev/null)
+	[ -n "$pid" ] && [ -d "/proc/$pid" ] || return 1
+	tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -q "$name"
+}
+
+start_one() {
+	name="$1"
+	bin="$2"
+	shift 2
+	pidfile="$RUNDIR/$name.pid"
+	shout="$LOGDIR/$name.stdout.log"
+
+	[ -x "$bin" ] || return 0
+	if is_running "$pidfile" "$name"; then
+		return 0
+	fi
+	rm -f "$pidfile" "$RUNDIR/$name.sock" "$RUNDIR/$name.url" 2>/dev/null || true
+	: > "$shout" 2>/dev/null || true
+	if [ $# -gt 0 ]; then
+		start-stop-daemon --start --background --no-close \
+			--exec "$bin" --pidfile "$pidfile" --make-pidfile \
+			-- "$@" >> "$shout" 2>&1
+	else
+		start-stop-daemon --start --background --no-close \
+			--exec "$bin" --pidfile "$pidfile" --make-pidfile \
+			-- >> "$shout" 2>&1
+	fi
+	rc=$?
+	[ "$rc" -eq 0 ] || echo "casaos: failed to start $name" >&2
+	return 0
+}
+
+stop_one() {
+	name="$1"
+	pidfile="$RUNDIR/$name.pid"
+	if [ -f "$pidfile" ]; then
+		start-stop-daemon --stop --pidfile "$pidfile" \
+			--remove-pidfile --retry TERM/5/KILL/3 >/dev/null 2>&1 || true
+	fi
+	rm -f "$pidfile" 2>/dev/null || true
+	return 0
+}
+
+prepare_runtime() {
+	mkdir -p "$RUNDIR" "$LOGDIR" "$DATADIR" "$DATADIR/db" \
+		"$DATADIR/conf" /var/lib/docker /var/lib/containerd 2>/dev/null || true
+	chmod 0755 "$RUNDIR" "$LOGDIR" "$DATADIR" 2>/dev/null || true
+
+	# /run survives app restarts, so drop stale sockets, URLs, pid files and
+	# the route table unless the gateway is still running from this session.
+	if ! is_running "$RUNDIR/gateway.pid" casaos-gateway; then
+		rm -f "$RUNDIR"/*.pid "$RUNDIR"/*.url "$RUNDIR"/*.sock \
+			"$RUNDIR"/routes.json 2>/dev/null || true
+		printf '{}\n' > "$RUNDIR/routes.json" 2>/dev/null || true
+	fi
+
+	# Ensure the configuration files exist even if a package sample is all
+	# that is present in a locally rebuilt image.
+	for pair in "gateway.ini:gateway.ini.sample" \
+		"user-service.conf:user-service.conf.sample" \
+		"casaos.conf:casaos.conf.sample" \
+		"local-storage.conf:local-storage.conf.sample"; do
+		cfg="${pair%%:*}"
+		sample="${pair##*:}"
+		if [ ! -f "$CONFDIR/$cfg" ] && [ -f "$CONFDIR/$sample" ]; then
+			cp -f "$CONFDIR/$sample" "$CONFDIR/$cfg" 2>/dev/null || true
+		fi
+	done
+}
+
+wait_for_gateway() {
+	i=0
+	while [ "$i" -lt 50 ]; do
+		[ -s "$RUNDIR/management.url" ] && return 0
+		is_running "$RUNDIR/gateway.pid" casaos-gateway || return 1
+		sleep 0.2 2>/dev/null || sleep 1
+		i=$((i + 1))
+	done
+	return 1
+}
+
+do_start() {
+	prepare_runtime
+
+	start_one gateway /usr/bin/casaos-gateway
+	if ! wait_for_gateway; then
+		echo "casaos: gateway did not become ready, skipping dependent services" >&2
+		return 0
+	fi
+
+	start_one user-service /usr/bin/casaos-user-service \
+		-c "$CONFDIR/user-service.conf"
+	start_one casaos /usr/bin/casaos -c "$CONFDIR/casaos.conf"
+	start_one local-storage /usr/bin/casaos-local-storage \
+		-c "$CONFDIR/local-storage.conf"
+	return 0
+}
+
+do_stop() {
+	stop_one local-storage
+	stop_one casaos
+	stop_one user-service
+	stop_one gateway
+	rm -f "$RUNDIR"/gateway.pid "$RUNDIR"/*.url "$RUNDIR"/*.sock \
+		"$RUNDIR"/routes.json 2>/dev/null || true
+	return 0
+}
+
+do_status() {
+	running=0
+	for name in gateway user-service casaos local-storage; do
+		bin="casaos-$name"
+		[ "$name" = "casaos" ] && bin="casaos"
+		if is_running "$RUNDIR/$name.pid" "$bin"; then
+			echo "$name is running"
+		else
+			echo "$name is not running"
+			running=1
+		fi
+	done
+	return $running
+}
+
+case "$1" in
+	start)
+		do_start
+		;;
+	stop)
+		do_stop
+		;;
+	restart|force-reload)
+		do_stop
+		do_start
+		;;
+	status)
+		if do_status; then
+			exit 0
+		else
+			exit 3
+		fi
+		;;
+	*)
+		echo "Usage: service casaos {start|stop|restart|force-reload|status}"
+		exit 1
+		;;
+esac
+exit 0

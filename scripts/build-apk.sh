@@ -167,6 +167,18 @@ if [ -f "$WORK/decoded/assets/bin/arm_64/busybox" ]; then
     cp "$WORK/decoded/assets/bin/arm_64/busybox" "$WORK/decoded/assets/bin/all/busybox_arm64"
 fi
 
+# --- bundle the PAM password-sync module --------------------------------
+# The APK can repair an already-deployed image on its next start by copying
+# the matching module into the container's PAM security directory.
+echo "==> bundling PAM password sync module"
+for arch in armhf arm64; do
+    src="$ROOT/image/pam/$arch/pam_pideploy.so"
+    [ -s "$src" ] || { echo "ERROR: missing $src" >&2; exit 4; }
+    mkdir -p "$WORK/decoded/assets/env/lib/pam/$arch"
+    cp "$src" "$WORK/decoded/assets/env/lib/pam/$arch/pam_pideploy.so"
+    chmod 644 "$WORK/decoded/assets/env/lib/pam/$arch/pam_pideploy.so"
+done
+
 # --- patch the environment bootstrap ------------------------------------
 # Root cause of ".../files/bin/pideploy: not found": the upstream launcher is
 # written with the shebang "#!/<binDir>/sh", but <binDir>/sh only appears when
@@ -1235,6 +1247,7 @@ PY
 echo "==> patching running-state UI"
 python3 "$ROOT/scripts/patch-running-state.py" "$WORK/decoded"
 python3 "$ROOT/scripts/patch-property-values.py" "$WORK/decoded"
+python3 "$ROOT/scripts/patch-password-sync.py" "$WORK/decoded"
 
 # Version bump (apktool.yml feeds the manifest at build time).
 sed -i -E "s/^  versionCode: .*/  versionCode: ${VERSION_CODE}/" "$WORK/decoded/apktool.yml"
@@ -1254,6 +1267,15 @@ grep -q 'apply_credentials' "$WORK/decoded/assets/env/cli.sh"
 grep -q 'pideploy-password' "$WORK/decoded/assets/env/cli.sh"
 grep -q 's#PASSWORD=$(xkcdpass' "$WORK/decoded/assets/env/cli.sh"
 grep -q 'deploy_needed="true"' "$WORK/decoded/assets/env/cli.sh"
+grep -q 'credentials_shared_file' "$WORK/decoded/assets/env/cli.sh"
+grep -q 'credentials_install_pam' "$WORK/decoded/assets/env/cli.sh"
+grep -q '^password)' "$WORK/decoded/assets/env/cli.sh"
+grep -q '^    credentials)' "$WORK/decoded/assets/env/cli.sh"
+grep -q 'syncUserPasswordFromContainer' "$WORK/decoded/smali_classes2/com/desktopecho/pideploy/fragment/PropertiesFragment.smali"
+grep -q 'const-string v0, "password"' "$WORK/decoded/smali_classes2/com/desktopecho/pideploy/activity/PropertiesActivity.smali"
+test -s "$WORK/decoded/assets/env/lib/pam/armhf/pam_pideploy.so"
+test -s "$WORK/decoded/assets/env/lib/pam/arm64/pam_pideploy.so"
+! grep -q 'android:maxLength="8"' "$WORK/decoded/res/xml/properties.xml"
 grep -q 'autoStartTried' "$WORK/decoded/smali_classes2/com/desktopecho/pideploy/activity/MainActivity.smali"
 grep -q 'const-string v2, "autossh"' "$WORK/decoded/smali_classes2/com/desktopecho/pideploy/activity/MainActivity.smali"
 grep -q 'SSH: disabled (Dropbear)' "$WORK/decoded/assets/env/cli.sh"

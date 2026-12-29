@@ -1,0 +1,6 @@
+# Configuration for /etc/init.d/docker.
+# Most daemon settings live in /etc/docker/daemon.json.  The image runs
+# Docker with vfs storage, bridge networking and iptables disabled because
+# older Android kernels do not provide overlayfs, user namespaces or all
+# cgroup controllers.
+DOCKER_OPTS="--config-file=/etc/docker/daemon.json"
