@@ -24,21 +24,15 @@ xrdp and Avahi are not started in this image, so it coexists with a running Pi-h
 ### What's New (December 2026) — v3.2.14
  - **Password changes stay in sync in both directions.** **Properties → User password** now always shows the
    container's actual password. Running `passwd` or `chpasswd` in the container (SSH/terminal) updates a small
-   bind-mounted canonical file through the bundled `pam_pideploy.so` module, and opening Properties refreshes the
-   app preference to match it. Editing **User password** in Properties is saved and applied to the container
-   immediately via `cli.sh password`, even while the container is stopped (changing the password no longer requires
-   a STOP/START cycle). The 8-character input limit is removed.
- - **CasaOS and Docker are included in both Pi-hole images** — `raspbian32.tgz` (ARMv7) and `raspbian.tgz` (ARM64).
-   The images now bundle **CasaOS v0.3.7** (Gateway v0.3.6, UserService v0.3.7, LocalStorage v0.3.7-1, CasaOS v0.3.7
-   and the v0.3.7 web UI) and **Docker 20.10.24 / containerd 1.6.20** with patched `dockerd`/`runc` binaries for older
-   Android kernels. New SysV init scripts start Docker (`S05docker`) and then the CasaOS services (`S06casaos`).
- - **CasaOS is on port 8080** so it does not conflict with Pi-hole's web interface on port 80. Open
-   `http://<device-ip>:8080` after the container starts; Pi-hole remains at `http://<device-ip>/admin`.
- - **Docker notes for older Android kernels:** Docker uses `vfs` storage and disables bridge networking/iptables/ip-masq
-   because Android 7-era kernels do not provide overlayfs, user namespaces or all cgroup controllers. Containers run
-   with host networking (for example `docker run --network host ...`); the default bridge network is disabled.
- - **Same signing key** as v3.2.1–v3.2.13. The updated images keep the same filenames and stable `pihole-images` URLs;
-   existing deployments can be redeployed to pick up CasaOS and the password-sync support.
+   bind-mounted canonical file through the bundled `pam_pideploy.so` module (installed by `cli.sh` on start), and
+   opening Properties refreshes the app preference to match it. Editing **User password** in Properties is saved and
+   applied to the container immediately via `cli.sh password`, even while the container is stopped (changing the
+   password no longer requires a STOP/START cycle). The 8-character input limit is removed.
+ - **Pi-hole images stay Pi-hole-only.** `raspbian32.tgz` (ARMv7) and `raspbian.tgz` (ARM64) keep their existing
+   Pi-hole-only builds, filenames and stable `pihole-images` URLs. CasaOS and Docker are not bundled; install them
+   separately when you need them.
+ - **Same signing key** as v3.2.1–v3.2.13. Existing deployments keep working and do not need to be redeployed for the
+   password-sync support.
 
 ### What's New (December 2026) — v3.2.13
  - **Auto SSH starts the container and SSH by itself.** A new **Settings → Application → Auto SSH** switch (on by
@@ -297,7 +291,6 @@ Forks that compile Pi Deploy from source with Gradle can reuse the same four env
 - When deployment is complete, tap **[  ▷ START ]**  to launch the instance.
 - The instance will provide you with a password to login to Pi-hole webadmin or via SSH/RDP (Username: _android_, see screenshot below)
 - **Note**: The password appears once when the image is deployed, and is also shown as **Properties → User password**. Changing it in Properties or with `passwd` in the container keeps both places in sync. You can also copy the password text to your clipboard for easier management.
-- With the v3.2.14 images, **CasaOS** is available at `http://<device-ip>:8080` alongside Pi-hole at `http://<device-ip>/admin`.
 
 -----------------------------------------------------------
 ### **INSTALL COMPLETE     ·     Your Android device is a Debian server running Pi-Hole!**
