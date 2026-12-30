@@ -36,6 +36,14 @@ target path such as `./casaos`, and a different SSH port if it runs alongside Pi
 The image contains CasaOS v0.3.7 and Docker with patches for older Android kernels, but no Pi-hole.  See
 [docs/casaos.md](docs/casaos.md) for details.
 
+### What's New (December 2026) — v3.2.15
+ - **Fresh installations work again.** v3.2.14 mounted the container and its shared password file before extracting
+   the downloaded image, so `tar` failed with `can't remove old file ./etc/default/pideploy-password: Device or
+   resource busy` and left only part of the rootfs extracted. The image is now extracted first, then the container
+   is mounted, and a failed extraction is unmounted cleanly. Verified on ARMv7 with the standalone CasaOS image; the
+   same extraction path is used by the Pi-hole images.
+ - **Same signing key** as v3.2.1–v3.2.14. Image files and their stable URLs are unchanged.
+
 ### What's New (December 2026) — v3.2.14
  - **Password changes stay in sync in both directions.** **Properties → User password** now always shows the
    container's actual password. Running `passwd` or `chpasswd` in the container (SSH/terminal) updates a small

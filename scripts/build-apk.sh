@@ -1114,6 +1114,29 @@ replace_once(
 """,
     "rootfs.do_install space_check",
 )
+
+replace_once(
+    rootfs,
+    """    rootfs_make || return 1
+    container_mount || return 1
+
+    if is_archive "${SOURCE_PATH}" ; then
+        rootfs_import "${SOURCE_PATH}"
+    fi
+""",
+    """    rootfs_make || return 1
+
+    # Import the archive before mounting proc/sys/dev and the shared password
+    # file.  Extracting over a live mount fails with EBUSY on
+    # /etc/default/pideploy-password and leaves a half-extracted rootfs.
+    if is_archive "${SOURCE_PATH}" ; then
+        rootfs_import "${SOURCE_PATH}" || { container_umount >/dev/null 2>&1; return 1; }
+    fi
+
+    container_mount || return 1
+""",
+    "rootfs.do_install import before mount",
+)
 PY
 
 # --- reject malformed profile values ------------------------------------
@@ -1291,6 +1314,7 @@ test -s "$WORK/decoded/assets/bin/all/busybox_arm64"
 grep -q 'new-array v0, v0, \[Ljava/lang/String;' "$WORK/decoded/smali_classes2/com/desktopecho/pideploy/activity/MainActivity.smali"
 grep -q 'kill_container_processes' "$WORK/decoded/assets/env/cli.sh"
 grep -q 'rootfs_space_check' "$WORK/decoded/assets/env/include/bootstrap/rootfs/deploy.sh"
+grep -q 'Import the archive before mounting' "$WORK/decoded/assets/env/include/bootstrap/rootfs/deploy.sh"
 grep -q 'Do not execute a stale name' "$WORK/decoded/assets/env/include/init/sysv/deploy.sh"
 grep -q 'xrdp.log' "$WORK/decoded/assets/env/include/init/sysv/deploy.sh"
 grep -q 'hasLiveContainerProcess' "$WORK/decoded/smali_classes2/com/desktopecho/pideploy/activity/MainActivity.smali"
