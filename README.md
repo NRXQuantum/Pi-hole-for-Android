@@ -21,6 +21,21 @@ port.  The image contains Debian 12 arm64, Node 24 and OpenClaw with its Gateway
 xrdp and Avahi are not started in this image, so it coexists with a running Pi-hole container.  See
 [docs/openclaw.md](docs/openclaw.md) for the setup and token instructions.  OpenClaw cannot run on ARMv7.
 
+### CasaOS (separate ARMv7/ARM64 image)
+
+[CasaOS](https://casaos.io/) is available as a **separate, fresh image** and is not bundled with the Pi-hole images.
+It does not include Pi-hole:
+
+```
+https://github.com/NRXQuantum/Pi-hole-for-Android/releases/download/casaos-images/casaos32.tgz
+https://github.com/NRXQuantum/Pi-hole-for-Android/releases/download/casaos-images/casaos.tgz
+```
+
+Create a new Pi Deploy profile with the URL for your device (`casaos32.tgz` for ARMv7, `casaos.tgz` for ARM64), a new
+target path such as `./casaos`, and a different SSH port if it runs alongside Pi-hole.  CasaOS listens on port 8080.
+The image contains CasaOS v0.3.7 and Docker with patches for older Android kernels, but no Pi-hole.  See
+[docs/casaos.md](docs/casaos.md) for details.
+
 ### What's New (December 2026) — v3.2.14
  - **Password changes stay in sync in both directions.** **Properties → User password** now always shows the
    container's actual password. Running `passwd` or `chpasswd` in the container (SSH/terminal) updates a small
