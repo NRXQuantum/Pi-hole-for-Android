@@ -33,8 +33,26 @@ https://github.com/NRXQuantum/Pi-hole-for-Android/releases/download/casaos-image
 
 Create a new Pi Deploy profile with the URL for your device (`casaos32.tgz` for ARMv7, `casaos.tgz` for ARM64), a new
 target path such as `./casaos`, and a different SSH port if it runs alongside Pi-hole.  CasaOS listens on port 8080.
-The image contains CasaOS v0.3.7 and Docker with patches for older Android kernels, but no Pi-hole.  See
-[docs/casaos.md](docs/casaos.md) for details.
+The image contains CasaOS v0.3.7, Docker with patches for older Android kernels, and a user-mode container
+networking helper (`slirp4netns` + `casaos-netd`) so App Store apps get outbound network access and published ports
+work even on kernels without bridge/veth support, but no Pi-hole.  See [docs/casaos.md](docs/casaos.md) for details.
+
+### What's New (December 2026) — v3.2.16
+ - **CasaOS App Store containers now have working networking and published ports on old Android kernels.** On
+   phones whose kernels cannot create bridges or veth pairs (for example the Galaxy J2 / SM-J200G with kernel
+   3.10.9), Docker runs without bridge networking and containers normally see only loopback: published ports do not
+   open, outbound connections fail, and most CasaOS App Store apps are unusable. Both standalone CasaOS images now
+   include `slirp4netns` and a small `casaos-netd` boot service that attaches user-mode networking to each
+   non-host container and forwards its published TCP/UDP ports. Containers also receive an alias in the host LAN
+   subnet on `tap0` so LAN clients keep their real source address while local-subnet checks such as Pi-hole's
+   `listeningMode = "LOCAL"` still work.
+ - **The fix is general, not Pi-hole-specific.** It applies to every running CasaOS/Docker container on ARMv7 and
+   ARM64, with each container keeping its own network namespace. Host-network containers are left untouched.
+ - **Images stay separate and fresh.** `casaos-images` is updated in place (`casaos32.tgz` ARMv7, `casaos.tgz`
+   ARM64) with a clean Pi-hole-free CasaOS rootfs; the Pi-hole-only `pihole-images` assets (`raspbian32.tgz`,
+   `raspbian.tgz`) are unchanged and still contain no CasaOS or Docker.
+ - **Same signing key** as v3.2.1–v3.2.15. Existing Pi-hole deployments need no redeployment; redeploy a CasaOS
+   profile (or install the updated CasaOS image) to get the networking helper.
 
 ### What's New (December 2026) — v3.2.15
  - **Fresh installations work again.** v3.2.14 mounted the container and its shared password file before extracting

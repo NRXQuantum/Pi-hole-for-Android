@@ -28,8 +28,15 @@ https://github.com/NRXQuantum/Pi-hole-for-Android/releases/tag/pihole-images
 - **CasaOS v0.3.7** (Gateway v0.3.6, UserService v0.3.7, LocalStorage v0.3.7-1 and the v0.3.7 web UI), listening on
   **port 8080** (`http://<device-ip>:8080`)
 - **Docker 20.10.24 / containerd 1.6.20** with compatibility fixes for older Android kernels.  Docker uses `vfs`
-  storage and disables bridge networking, iptables, ip6tables, ip-forward and ip-masq; use host networking for
-  containers (`docker run --network host ...`).
+  storage and disables bridge networking, iptables, ip6tables, ip-forward and ip-masq because many old Android
+  kernels cannot create bridges or veth pairs.
+- **User-mode container networking (`slirp4netns` 1.2.0 + `casaos-netd`).**  A small boot service watches Docker and
+  attaches `slirp4netns` to every running non-host container.  Containers get outbound TCP/UDP and DNS, and every
+  published TCP/UDP port in `HostConfig.PortBindings` is forwarded from the phone to the container, so CasaOS App
+  Store apps work without `network_mode: host` on kernels that lack bridge/veth support.  Published ports keep the
+  real LAN client source address; `tap0` also receives an alias in the host LAN subnet (with the connected route
+  removed) so apps with local-subnet checks, such as Pi-hole/dnsmasq `listeningMode = "LOCAL"`, accept LAN clients.
+  Both ARMv7 and ARM64 images include the helper and enable it at boot with `/etc/init.d/casaos-net`.
 - Dropbear SSH, xrdp and the Pi Deploy terminal service
 - Bidirectional password sync support through the Pi Deploy APK
 - **No Pi-hole, lighttpd, PHP, dnsmasq, unbound or Redis pre-installed**, and the first boot does not download or

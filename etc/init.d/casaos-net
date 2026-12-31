@@ -1,0 +1,79 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          casaos-net
+# Required-Start:    $local_fs docker
+# Required-Stop:     $local_fs docker
+# Default-Start:     2 3 4 5
+# Default-Stop:      0 1 6
+# Short-Description: User-mode networking and port forwarding for Docker containers
+# Description:       Attaches slirp4netns to containers on kernels without
+#                    bridge/veth support and forwards published ports.
+### END INIT INFO
+
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+
+unset LD_PRELOAD LD_DEBUG
+
+NAME=casaos-netd
+DAEMON=/usr/local/sbin/casaos-netd.py
+PIDFILE=/var/run/casaos-netd.pid
+LOGDIR=/var/log
+
+cd / || exit 0
+
+is_running() {
+	[ -s "$PIDFILE" ] || return 1
+	pid=$(cat "$PIDFILE" 2>/dev/null)
+	[ -n "$pid" ] && [ -d "/proc/$pid" ] || return 1
+	tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -q "casaos-netd"
+}
+
+do_start() {
+	[ -x "$DAEMON" ] || return 0
+	if is_running; then
+		return 0
+	fi
+	rm -f "$PIDFILE" 2>/dev/null || true
+	mkdir -p "$LOGDIR" /run/casaos-netd 2>/dev/null || true
+	start-stop-daemon --start --background --make-pidfile \
+		--pidfile "$PIDFILE" \
+		--exec /usr/bin/python3 -- "$DAEMON"
+	return 0
+}
+
+do_stop() {
+	if [ -s "$PIDFILE" ]; then
+		start-stop-daemon --stop --pidfile "$PIDFILE" \
+			--remove-pidfile --retry TERM/5/KILL/3 >/dev/null 2>&1 || true
+	fi
+	rm -f "$PIDFILE" 2>/dev/null || true
+	return 0
+}
+
+case "$1" in
+	start)
+		do_start
+		;;
+	stop)
+		do_stop
+		;;
+	restart|force-reload)
+		do_stop
+		do_start
+		;;
+	status)
+		if is_running; then
+			echo "$NAME is running"
+			exit 0
+		else
+			echo "$NAME is not running"
+			exit 3
+		fi
+		;;
+	*)
+		echo "Usage: service casaos-net {start|stop|restart|force-reload|status}"
+		exit 1
+		;;
+esac
+exit 0
