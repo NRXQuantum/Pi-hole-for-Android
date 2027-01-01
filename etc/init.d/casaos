@@ -5,8 +5,8 @@
 # Required-Stop:     $local_fs $network docker
 # Default-Start:     2 3 4 5
 # Default-Stop:      0 1 6
-# Short-Description: CasaOS services (gateway, user-service, main, local-storage)
-# Description:       Starts the bundled CasaOS v0.3.7 services without systemd.
+# Short-Description: CasaOS services (v0.3.7 and v0.4.x, without systemd)
+# Description:       Starts the bundled CasaOS services through SysV init.
 ### END INIT INFO
 
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -20,6 +20,9 @@ RUNDIR=/var/run/casaos
 LOGDIR=/var/log/casaos
 DATADIR=/var/lib/casaos
 CONFDIR=/etc/casaos
+RCLONE_RUNDIR=/var/run/rclone
+UPDATER=/usr/local/lib/pideploy/casaos-update.sh
+UPDATE_WRAPPER=/usr/share/casaos/shell/update.sh
 
 cd / || exit 0
 
@@ -59,6 +62,24 @@ start_one() {
 	return 0
 }
 
+start_rclone() {
+	[ -x /usr/bin/rclone ] || return 0
+
+	if is_running "$RCLONE_RUNDIR/rclone.pid" rclone; then
+		return 0
+	fi
+	mkdir -p "$RCLONE_RUNDIR" 2>/dev/null || true
+	rm -f "$RCLONE_RUNDIR/rclone.pid" "$RCLONE_RUNDIR/rclone.sock" 2>/dev/null || true
+	: > "$LOGDIR/rclone.stdout.log" 2>/dev/null || true
+	start-stop-daemon --start --background --no-close \
+		--exec /usr/bin/rclone --pidfile "$RCLONE_RUNDIR/rclone.pid" --make-pidfile \
+		-- rcd --rc-addr unix:///var/run/rclone/rclone.sock --rc-no-auth \
+		--rc-allow-origin '*' >> "$LOGDIR/rclone.stdout.log" 2>&1
+	rc=$?
+	[ "$rc" -eq 0 ] || echo "casaos: failed to start rclone" >&2
+	return 0
+}
+
 stop_one() {
 	name="$1"
 	pidfile="$RUNDIR/$name.pid"
@@ -67,6 +88,15 @@ stop_one() {
 			--remove-pidfile --retry TERM/5/KILL/3 >/dev/null 2>&1 || true
 	fi
 	rm -f "$pidfile" 2>/dev/null || true
+	return 0
+}
+
+stop_rclone() {
+	if [ -f "$RCLONE_RUNDIR/rclone.pid" ]; then
+		start-stop-daemon --stop --pidfile "$RCLONE_RUNDIR/rclone.pid" \
+			--remove-pidfile --retry TERM/5/KILL/3 >/dev/null 2>&1 || true
+	fi
+	rm -f "$RCLONE_RUNDIR/rclone.pid" "$RCLONE_RUNDIR/rclone.sock" 2>/dev/null || true
 	return 0
 }
 
@@ -88,24 +118,43 @@ prepare_runtime() {
 	for pair in "gateway.ini:gateway.ini.sample" \
 		"user-service.conf:user-service.conf.sample" \
 		"casaos.conf:casaos.conf.sample" \
-		"local-storage.conf:local-storage.conf.sample"; do
+		"local-storage.conf:local-storage.conf.sample" \
+		"message-bus.conf:message-bus.conf.sample" \
+		"app-management.conf:app-management.conf.sample"; do
 		cfg="${pair%%:*}"
 		sample="${pair##*:}"
 		if [ ! -f "$CONFDIR/$cfg" ] && [ -f "$CONFDIR/$sample" ]; then
 			cp -f "$CONFDIR/$sample" "$CONFDIR/$cfg" 2>/dev/null || true
 		fi
 	done
+
+	# Keep the local updater wrapper in place even if an upstream package
+	# overwrote /usr/share/casaos/shell/update.sh.
+	if [ -x "$UPDATER" ]; then
+		mkdir -p "$(dirname "$UPDATE_WRAPPER")" 2>/dev/null || true
+		printf '%s\n' '#!/bin/sh' \
+			'# Pi Deploy: always use the systemd-less CasaOS updater.' \
+			'exec /usr/local/lib/pideploy/casaos-update.sh "$@"' \
+			> "$UPDATE_WRAPPER" 2>/dev/null || true
+		chmod 0755 "$UPDATE_WRAPPER" 2>/dev/null || true
+	fi
 }
 
-wait_for_gateway() {
+wait_for_file() {
+	file="$1"
 	i=0
 	while [ "$i" -lt 50 ]; do
-		[ -s "$RUNDIR/management.url" ] && return 0
-		is_running "$RUNDIR/gateway.pid" casaos-gateway || return 1
+		[ -s "$file" ] && return 0
 		sleep 0.2 2>/dev/null || sleep 1
 		i=$((i + 1))
 	done
 	return 1
+}
+
+wait_for_gateway() {
+	wait_for_file "$RUNDIR/management.url" && return 0
+	is_running "$RUNDIR/gateway.pid" casaos-gateway || return 1
+	wait_for_file "$RUNDIR/management.url"
 }
 
 do_start() {
@@ -114,21 +163,38 @@ do_start() {
 	start_one gateway /usr/bin/casaos-gateway
 	if ! wait_for_gateway; then
 		echo "casaos: gateway did not become ready, skipping dependent services" >&2
-		return 0
+		return 1
+	fi
+
+	# v0.4.x services.  Older v0.3.7 images simply do not have these binaries.
+	start_one message-bus /usr/bin/casaos-message-bus \
+		-c "$CONFDIR/message-bus.conf"
+	if [ -x /usr/bin/casaos-message-bus ]; then
+		sleep 0.5 2>/dev/null || sleep 1
 	fi
 
 	start_one user-service /usr/bin/casaos-user-service \
 		-c "$CONFDIR/user-service.conf"
-	start_one casaos /usr/bin/casaos -c "$CONFDIR/casaos.conf"
 	start_one local-storage /usr/bin/casaos-local-storage \
 		-c "$CONFDIR/local-storage.conf"
+	start_one app-management /usr/bin/casaos-app-management \
+		-c "$CONFDIR/app-management.conf"
+	start_rclone
+
+	start_one casaos /usr/bin/casaos -c "$CONFDIR/casaos.conf"
+	if [ -x /usr/bin/casaos ]; then
+		wait_for_file "$RUNDIR/casaos.url"
+	fi
 	return 0
 }
 
 do_stop() {
-	stop_one local-storage
 	stop_one casaos
+	stop_rclone
+	stop_one app-management
+	stop_one local-storage
 	stop_one user-service
+	stop_one message-bus
 	stop_one gateway
 	rm -f "$RUNDIR"/gateway.pid "$RUNDIR"/*.url "$RUNDIR"/*.sock \
 		"$RUNDIR"/routes.json 2>/dev/null || true
@@ -137,9 +203,10 @@ do_stop() {
 
 do_status() {
 	running=0
-	for name in gateway user-service casaos local-storage; do
+	for name in gateway message-bus user-service local-storage app-management casaos; do
 		bin="casaos-$name"
 		[ "$name" = "casaos" ] && bin="casaos"
+		[ -x "/usr/bin/$bin" ] || continue
 		if is_running "$RUNDIR/$name.pid" "$bin"; then
 			echo "$name is running"
 		else
@@ -147,19 +214,27 @@ do_status() {
 			running=1
 		fi
 	done
+	if [ -x /usr/bin/rclone ]; then
+		if is_running "$RCLONE_RUNDIR/rclone.pid" rclone; then
+			echo "rclone is running"
+		else
+			echo "rclone is not running"
+			running=1
+		fi
+	fi
 	return $running
 }
 
 case "$1" in
 	start)
-		do_start
+		do_start || exit 1
 		;;
 	stop)
 		do_stop
 		;;
 	restart|force-reload)
 		do_stop
-		do_start
+		do_start || exit 1
 		;;
 	status)
 		if do_status; then

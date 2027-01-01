@@ -33,9 +33,29 @@ https://github.com/NRXQuantum/Pi-hole-for-Android/releases/download/casaos-image
 
 Create a new Pi Deploy profile with the URL for your device (`casaos32.tgz` for ARMv7, `casaos.tgz` for ARM64), a new
 target path such as `./casaos`, and a different SSH port if it runs alongside Pi-hole.  CasaOS listens on port 8080.
-The image contains CasaOS v0.3.7, Docker with patches for older Android kernels, and a user-mode container
+The image contains CasaOS v0.4.15, Docker with patches for older Android kernels, and a user-mode container
 networking helper (`slirp4netns` + `casaos-netd`) so App Store apps get outbound network access and published ports
-work even on kernels without bridge/veth support, but no Pi-hole.  See [docs/casaos.md](docs/casaos.md) for details.
+work even on kernels without bridge/veth support, but no Pi-hole.  CasaOS runs under SysV init (no systemd), and
+its in-UI update is routed through a small updater that installs the latest CasaOS packages without requiring
+systemd.  See [docs/casaos.md](docs/casaos.md) for details.
+
+### What's New (January 2027) — v3.2.17
+ - **CasaOS in-UI update now works without systemd.** The images ship a systemd-less CasaOS v0.4.15 installation,
+   and the in-UI update from the installed v0.3.7/v0.4.15 is redirected through `/etc/casaos/casaos.conf`
+   (`UpdateUrl = file:///usr/local/lib/pideploy/casaos-update.sh`). The updater stops services before replacing
+   binaries, runs migrations and setup with systemd bypassed, pins the official v0.4.16 installer package set
+   (CasaOS v0.4.15), restores the update wrapper, and starts/verifies all services through `/etc/init.d/casaos`.
+ - **Fresh image includes the latest CasaOS stack.** Both standalone CasaOS images now ship CasaOS v0.4.15
+   (Gateway v0.4.9-alpha4, Message Bus v0.4.4-3-alpha2, User Service v0.4.8, Local Storage v0.4.4, App Management
+   v0.4.10-alpha2, CLI v0.4.4-3-alpha1, UI v0.4.25, App Store v0.4.5), rclone v1.61.1, the fixed app-management
+   App Store URL (`https://casaos.app/store/main.zip`), and the SysV init service for all seven CasaOS processes.
+ - **SSH stays reliable on old kernels.** Dropbear 2024.85 is built against the image's glibc/libcrypt so it
+   supports the rootfs `$y$` password hashes without spinning on `/proc/timer_list`.
+ - **Images stay separate and fresh.** `casaos-images` is updated in place (`casaos32.tgz` ARMv7, `casaos.tgz`
+   ARM64); neither contains Pi-hole. The Pi-hole-only `pihole-images` assets (`raspbian32.tgz`, `raspbian.tgz`)
+   are unchanged and still contain no CasaOS or Docker.
+ - **Same signing key** as v3.2.1–v3.2.16. Redeploy a fresh CasaOS profile to get v0.4.15 and the systemd-less
+   updater; existing Pi-hole deployments need no changes.
 
 ### What's New (December 2026) — v3.2.16
  - **CasaOS App Store containers now have working networking and published ports on old Android kernels.** On

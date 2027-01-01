@@ -25,8 +25,16 @@ https://github.com/NRXQuantum/Pi-hole-for-Android/releases/tag/pihole-images
 ## What is inside
 
 - Debian 12 (bookworm) base for ARM64; Raspbian 12 (bookworm) base for ARMv7
-- **CasaOS v0.3.7** (Gateway v0.3.6, UserService v0.3.7, LocalStorage v0.3.7-1 and the v0.3.7 web UI), listening on
-  **port 8080** (`http://<device-ip>:8080`)
+- **CasaOS v0.4.15** (Gateway v0.4.9-alpha4, Message Bus v0.4.4-3-alpha2, User Service v0.4.8, Local Storage v0.4.4,
+  App Management v0.4.10-alpha2, CLI v0.4.4-3-alpha1, UI v0.4.25 and App Store v0.4.5), listening on
+  **port 8080** (`http://<device-ip>:8080`).  The image runs CasaOS under SysV init (`/etc/init.d/casaos`) with no
+  systemd dependency.  The App Store uses `https://casaos.app/store/main.zip` and rclone v1.61.1 is installed for
+  cloud-storage mounts.
+- **In-UI update support.** `/etc/casaos/casaos.conf` sets
+  `UpdateUrl = file:///usr/local/lib/pideploy/casaos-update.sh`.  The updater installs the pinned official CasaOS
+  package set, runs the upstream migrations with systemd bypassed, restores the `/usr/share/casaos/shell/update.sh`
+  wrapper and restarts all services through `/etc/init.d/casaos`, so the CasaOS update button works on images
+  without systemd.
 - **Docker 20.10.24 / containerd 1.6.20** with compatibility fixes for older Android kernels.  Docker uses `vfs`
   storage and disables bridge networking, iptables, ip6tables, ip-forward and ip-masq because many old Android
   kernels cannot create bridges or veth pairs.
